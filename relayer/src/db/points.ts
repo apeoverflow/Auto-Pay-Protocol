@@ -1,5 +1,6 @@
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:points')
 
@@ -107,7 +108,7 @@ export async function awardPoints(
     INSERT INTO points_events (action_id, wallet, points, usdc_amount, chain_id, source_type, source_ref, idempotency_key, metadata)
     VALUES (
       ${event.action_id},
-      ${event.wallet.toLowerCase()},
+      ${normalizeAddress(event.wallet)},
       ${event.points},
       ${event.usdc_amount},
       ${event.chain_id},
@@ -123,7 +124,7 @@ export async function awardPoints(
   if (result.length === 0) return false
 
   // Atomically update balance
-  await updateBalance(databaseUrl, event.wallet.toLowerCase(), event.points, event.usdc_amount, event.source_type)
+  await updateBalance(databaseUrl, normalizeAddress(event.wallet), event.points, event.usdc_amount, event.source_type)
 
   logger.debug({
     action: event.action_id,
@@ -205,7 +206,7 @@ async function updateBalance(
 
 export async function updateStreak(databaseUrl: string, wallet: string): Promise<number> {
   const db = getDb(databaseUrl)
-  const w = wallet.toLowerCase()
+  const w = normalizeAddress(wallet)
 
   const rows = await db`SELECT current_streak, longest_streak, last_checkin_date FROM points_balances WHERE wallet = ${w}`
   if (rows.length === 0) return 0
@@ -274,7 +275,7 @@ export async function countUniquePayerMerchants(databaseUrl: string, payer: stri
   const rows = await db`
     SELECT COUNT(DISTINCT merchant) as cnt
     FROM policies
-    WHERE payer = ${payer.toLowerCase()} AND payer != merchant
+    WHERE payer = ${normalizeAddress(payer)} AND payer != merchant
   `
   return Number(rows[0].cnt)
 }
@@ -284,7 +285,7 @@ export async function countUniqueMerchantPayers(databaseUrl: string, merchant: s
   const rows = await db`
     SELECT COUNT(DISTINCT payer) as cnt
     FROM policies
-    WHERE merchant = ${merchant.toLowerCase()} AND payer != merchant AND active = true
+    WHERE merchant = ${normalizeAddress(merchant)} AND payer != merchant AND active = true
   `
   return Number(rows[0].cnt)
 }
@@ -303,7 +304,7 @@ export async function countSuccessfulChargesForPayer(databaseUrl: string, payer:
   const db = getDb(databaseUrl)
   const rows = await db`
     SELECT COUNT(*) as cnt FROM charges
-    WHERE policy_id IN (SELECT id FROM policies WHERE payer = ${payer.toLowerCase()} AND chain_id = ${chainId})
+    WHERE policy_id IN (SELECT id FROM policies WHERE payer = ${normalizeAddress(payer)} AND chain_id = ${chainId})
       AND status = 'success'
   `
   return Number(rows[0].cnt)
@@ -315,7 +316,7 @@ export async function getPendingReferral(databaseUrl: string, referred: string) 
     SELECT r.*, rc.wallet as referrer_wallet
     FROM referrals r
     JOIN referral_codes rc ON r.referral_code = rc.code
-    WHERE r.referred = ${referred.toLowerCase()} AND r.status = 'pending'
+    WHERE r.referred = ${normalizeAddress(referred)} AND r.status = 'pending'
     LIMIT 1
   `
   return rows.length > 0 ? rows[0] : null
@@ -325,7 +326,7 @@ export async function countMonthlyConfirmedReferrals(databaseUrl: string, referr
   const db = getDb(databaseUrl)
   const rows = await db`
     SELECT COUNT(*) as cnt FROM referrals
-    WHERE referrer = ${referrer.toLowerCase()}
+    WHERE referrer = ${normalizeAddress(referrer)}
       AND status = 'confirmed'
       AND confirmed_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC')
   `
@@ -348,7 +349,7 @@ export async function confirmReferral(databaseUrl: string, referralId: number, p
 export async function hasMerchantPlan(databaseUrl: string, merchant: string): Promise<boolean> {
   const db = getDb(databaseUrl)
   const rows = await db`
-    SELECT 1 FROM plan_metadata WHERE merchant_address = ${merchant.toLowerCase()} AND status = 'active' LIMIT 1
+    SELECT 1 FROM plan_metadata WHERE merchant_address = ${normalizeAddress(merchant)} AND status = 'active' LIMIT 1
   `
   return rows.length > 0
 }
@@ -400,7 +401,7 @@ export async function getLeaderboard(
 export async function getPointsBalance(databaseUrl: string, wallet: string): Promise<PointsBalance | null> {
   const db = getDb(databaseUrl)
   const rows = await db`
-    SELECT * FROM points_balances WHERE wallet = ${wallet.toLowerCase()}
+    SELECT * FROM points_balances WHERE wallet = ${normalizeAddress(wallet)}
   `
   if (rows.length === 0) return null
   const r = rows[0] as any
@@ -420,7 +421,7 @@ export async function getPointsBalance(databaseUrl: string, wallet: string): Pro
 
 export async function getWalletRank(databaseUrl: string, wallet: string, period: 'all' | 'monthly' | 'weekly'): Promise<number> {
   const db = getDb(databaseUrl)
-  const w = wallet.toLowerCase()
+  const w = normalizeAddress(wallet)
 
   const rows = await db`
     SELECT COUNT(*) + 1 as rank FROM points_balances
@@ -448,7 +449,7 @@ export async function getPointsHistory(
 ) {
   const db = getDb(databaseUrl)
   const offset = (page - 1) * limit
-  const w = wallet.toLowerCase()
+  const w = normalizeAddress(wallet)
 
   const events = await db`
     SELECT pe.id, pe.action_id, pa.display_name, pe.points, pe.usdc_amount, pa.category,
@@ -490,7 +491,7 @@ export async function getPointsActions(databaseUrl: string) {
 export async function hasPointsEvent(databaseUrl: string, wallet: string, actionId: string): Promise<boolean> {
   const db = getDb(databaseUrl)
   const rows = await db`
-    SELECT 1 FROM points_events WHERE wallet = ${wallet.toLowerCase()} AND action_id = ${actionId} LIMIT 1
+    SELECT 1 FROM points_events WHERE wallet = ${normalizeAddress(wallet)} AND action_id = ${actionId} LIMIT 1
   `
   return rows.length > 0
 }
@@ -499,7 +500,7 @@ export async function countTodayEvents(databaseUrl: string, wallet: string, acti
   const db = getDb(databaseUrl)
   const rows = await db`
     SELECT COUNT(*) as cnt FROM points_events
-    WHERE wallet = ${wallet.toLowerCase()} AND action_id = ${actionId}
+    WHERE wallet = ${normalizeAddress(wallet)} AND action_id = ${actionId}
       AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC')
   `
   return Number(rows[0].cnt)
@@ -509,7 +510,7 @@ export async function countTodayEvents(databaseUrl: string, wallet: string, acti
 
 export async function getOrCreateReferralCode(databaseUrl: string, wallet: string): Promise<string> {
   const db = getDb(databaseUrl)
-  const w = wallet.toLowerCase()
+  const w = normalizeAddress(wallet)
 
   const existing = await db`SELECT code FROM referral_codes WHERE wallet = ${w}`
   if (existing.length > 0) return existing[0].code
@@ -536,7 +537,7 @@ export async function getReferralByCode(databaseUrl: string, code: string) {
 
 export async function isAlreadyReferred(databaseUrl: string, wallet: string): Promise<boolean> {
   const db = getDb(databaseUrl)
-  const rows = await db`SELECT 1 FROM referrals WHERE referred = ${wallet.toLowerCase()} LIMIT 1`
+  const rows = await db`SELECT 1 FROM referrals WHERE referred = ${normalizeAddress(wallet)} LIMIT 1`
   return rows.length > 0
 }
 
@@ -544,13 +545,13 @@ export async function createReferral(databaseUrl: string, referrer: string, refe
   const db = getDb(databaseUrl)
   await db`
     INSERT INTO referrals (referrer, referred, referral_code)
-    VALUES (${referrer.toLowerCase()}, ${referred.toLowerCase()}, ${code})
+    VALUES (${normalizeAddress(referrer)}, ${normalizeAddress(referred)}, ${code})
   `
 }
 
 export async function getReferralStats(databaseUrl: string, wallet: string) {
   const db = getDb(databaseUrl)
-  const w = wallet.toLowerCase()
+  const w = normalizeAddress(wallet)
 
   const stats = await db`
     SELECT

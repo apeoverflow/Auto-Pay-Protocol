@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto'
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:checkout-links')
 
@@ -40,7 +41,7 @@ export async function createCheckoutLink(
     VALUES (
       ${shortId},
       ${planId},
-      ${merchantAddress.toLowerCase()},
+      ${normalizeAddress(merchantAddress)},
       ${overrides.successUrl ?? null},
       ${overrides.cancelUrl ?? null},
       ${overrides.fields ?? null}
@@ -71,7 +72,7 @@ export async function getCheckoutLinksByPlan(
 
   return db<CheckoutLinkRow[]>`
     SELECT * FROM checkout_links
-    WHERE plan_id = ${planId} AND merchant_address = ${merchantAddress.toLowerCase()}
+    WHERE plan_id = ${planId} AND merchant_address = ${normalizeAddress(merchantAddress)}
     ORDER BY created_at DESC
   `
 }
@@ -85,7 +86,7 @@ export async function deleteCheckoutLink(
 
   const result = await db`
     DELETE FROM checkout_links
-    WHERE short_id = ${shortId} AND merchant_address = ${merchantAddress.toLowerCase()}
+    WHERE short_id = ${shortId} AND merchant_address = ${normalizeAddress(merchantAddress)}
     RETURNING short_id
   `
 

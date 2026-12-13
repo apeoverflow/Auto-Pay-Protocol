@@ -1,5 +1,6 @@
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:payer-contacts')
 
@@ -49,7 +50,7 @@ export async function upsertPayerEmail(
   email: string
 ): Promise<{ isNew: boolean; changedEmail: boolean; contact: PayerContact }> {
   const db = getDb(databaseUrl)
-  const payerLower = payer.toLowerCase()
+  const payerLower = normalizeAddress(payer)
   const emailLower = email.trim().toLowerCase()
 
   // Postgres disallows EXCLUDED in RETURNING subqueries, so the DO UPDATE
@@ -158,7 +159,7 @@ export async function getPayerContact(
            last_allowance_micro::TEXT AS last_allowance_micro,
            last_checked_at, created_at, updated_at
     FROM payer_contacts
-    WHERE chain_id = ${chainId} AND payer = ${payer.toLowerCase()}
+    WHERE chain_id = ${chainId} AND payer = ${normalizeAddress(payer)}
   `
   const row = rows[0]
   if (!row) return null
@@ -198,7 +199,7 @@ export async function markEmailVerified(
     UPDATE payer_contacts
     SET email_verified_at = NOW(), updated_at = NOW()
     WHERE chain_id = ${chainId}
-      AND payer = ${payer.toLowerCase()}
+      AND payer = ${normalizeAddress(payer)}
       AND email = ${email.trim().toLowerCase()}
       AND email_verified_at IS NULL
     RETURNING payer
@@ -233,6 +234,6 @@ export async function setOptedOut(
   await db`
     UPDATE payer_contacts
     SET notifications_opted_out = ${optedOut}, updated_at = NOW()
-    WHERE chain_id = ${chainId} AND payer = ${payer.toLowerCase()}
+    WHERE chain_id = ${chainId} AND payer = ${normalizeAddress(payer)}
   `
 }

@@ -1,6 +1,8 @@
 // Shared TypeScript interfaces for the relayer
 
 export interface ChainConfig {
+  /** 'evm' (default when absent) or 'solana' — see src/solana/config.ts */
+  kind?: 'evm' | 'solana'
   chainId: number
   name: string
   rpcUrl: string
@@ -94,6 +96,13 @@ export interface PolicyRow {
   cancelled_at: Date | null
   plan_id: string | null
   plan_merchant: string | null
+  // Solana-only (NULL for EVM rows) — migration 030
+  plan_pda?: string | null
+  token_mint?: string | null
+  token_program?: string | null
+  receiver?: string | null
+  expires_at?: Date | null
+  period_start_at?: Date | null
 }
 
 export interface ChargeRow {
@@ -152,6 +161,7 @@ export type WebhookEventType =
   | 'policy.revoked'
   | 'policy.cancelled_by_failure'
   | 'policy.completed'
+  | 'policy.resumed' // Solana: subscriber undid a pending cancellation
   | 'subscriber.low_approval'
   | 'subscriber.approval_recovered'
 
@@ -177,6 +187,9 @@ export interface WebhookPayload {
     projected12mo?: string
     threshold?: string
     lowApprovalSince?: string
+    // Solana
+    planPda?: string
+    protocolFee?: string
   }
 }
 

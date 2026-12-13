@@ -1,6 +1,7 @@
 import type { MerchantRow } from '../types.js'
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:merchants')
 
@@ -12,7 +13,7 @@ export async function getMerchant(
 
   const rows = await db<MerchantRow[]>`
     SELECT * FROM merchants
-    WHERE address = ${address.toLowerCase()}
+    WHERE address = ${normalizeAddress(address)}
   `
 
   return rows[0] ?? null
@@ -28,7 +29,7 @@ export async function upsertMerchant(
 
   await db`
     INSERT INTO merchants (address, webhook_url, webhook_secret)
-    VALUES (${address.toLowerCase()}, ${webhookUrl ?? null}, ${webhookSecret ?? null})
+    VALUES (${normalizeAddress(address)}, ${webhookUrl ?? null}, ${webhookSecret ?? null})
     ON CONFLICT (address) DO UPDATE
     SET
       webhook_url = COALESCE(${webhookUrl ?? null}, merchants.webhook_url),
@@ -47,7 +48,7 @@ export async function getMerchantWebhookConfig(
   const rows = await db`
     SELECT webhook_url, webhook_secret
     FROM merchants
-    WHERE address = ${address.toLowerCase()}
+    WHERE address = ${normalizeAddress(address)}
       AND webhook_url IS NOT NULL
       AND webhook_secret IS NOT NULL
   `
@@ -71,7 +72,7 @@ export async function clearMerchantWebhook(
   await db`
     UPDATE merchants
     SET webhook_url = NULL, webhook_secret = NULL
-    WHERE address = ${address.toLowerCase()}
+    WHERE address = ${normalizeAddress(address)}
   `
 
   logger.debug({ address }, 'Cleared merchant webhook')
@@ -87,7 +88,7 @@ export async function updateMerchantWebhook(
 
   await db`
     INSERT INTO merchants (address, webhook_url, webhook_secret)
-    VALUES (${address.toLowerCase()}, ${webhookUrl}, ${webhookSecret})
+    VALUES (${normalizeAddress(address)}, ${webhookUrl}, ${webhookSecret})
     ON CONFLICT (address) DO UPDATE
     SET webhook_url = ${webhookUrl}, webhook_secret = ${webhookSecret}
   `

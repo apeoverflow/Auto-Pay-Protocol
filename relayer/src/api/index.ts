@@ -34,6 +34,8 @@ import { getLogoStorage } from '../lib/logo-storage.js'
 import { createFeePayerHandler, handleFeePayerRequest } from './fee-payer.js'
 import { handleTempoCreateWallet, handleTempoApprove, handleTempoCreatePolicy, handleTempoRevokePolicy, handleTempoFund, handleTempoSignMessage } from './tempo-transactions.js'
 import sharp from 'sharp'
+import { normalizeAddress, isAnyAddress } from '../utils/address.js'
+import { handleSolanaRoute } from '../solana/api.js'
 
 const logger = createLogger('api')
 
@@ -109,7 +111,7 @@ async function authenticateByMerchantApiKey(
   const result = await validateApiKey(config.databaseUrl, providedKey)
   if (!result) return null
   // Key must be scoped to the merchant in the URL path
-  if (result.merchant !== pathAddress.toLowerCase()) return null
+  if (result.merchant !== normalizeAddress(pathAddress)) return null
   return result.merchant
 }
 
@@ -168,7 +170,8 @@ function parseRawBody(req: IncomingMessage): Promise<Buffer> {
 
 // Validate merchant address format
 function isValidAddress(address: string): boolean {
-  return /^0x[a-fA-F0-9]{40}$/.test(address)
+  // EVM (0x…) or Solana (base58) address
+  return isAnyAddress(address)
 }
 
 // Get client IP from socket (not X-Forwarded-For to avoid spoofing)
@@ -400,6 +403,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
   // Falls back to RELAYER_PRIVATE_KEY if TEMPO_FEE_PAYER_KEY is not set.
   const feePayerHandler = (() => {
     const feePayerKey = (process.env.TEMPO_FEE_PAYER_KEY || config.privateKey) as `0x${string}`
+    if (!feePayerKey) return null // Solana-only relayer: no EVM key configured
     if (feePayerKey === config.privateKey) {
       logger.warn('TEMPO_FEE_PAYER_KEY not set — using RELAYER_PRIVATE_KEY for fee sponsorship (not recommended for production)')
     }
@@ -450,6 +454,12 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
     if (checkGeoblock(req, res)) return
 
     const { path, params } = parsePath(req.url || '/')
+
+    // AutoPay on Solana (no protocol fee; relayer-sponsored transactions)
+    if (path.startsWith('/solana/')) {
+      await handleSolanaRoute(config, req, res, path, params)
+      return
+    }
 
     try {
       // Auth nonce endpoint
@@ -525,7 +535,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
       }
 
       // Get specific metadata — merchant-scoped (canonical URL)
-      const metadataScopedMatch = path.match(/^\/metadata\/(0x[a-fA-F0-9]{40})\/([^/]+)$/)
+      const metadataScopedMatch = path.match(/^\/metadata\/(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})\/([^/]+)$/)
       if (metadataScopedMatch && req.method === 'GET') {
         await handleMetadata(config, metadataScopedMatch[2], metadataScopedMatch[1], req, res)
         return
@@ -759,7 +769,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           return
         }
         if (AUTH_ENABLED) {
-          const rateResult = authRateLimiter.check(address.toLowerCase())
+          const rateResult = authRateLimiter.check(normalizeAddress(address))
           if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
           const verified = await authenticateMerchant(req, res, address)
           if (!verified) return
@@ -806,7 +816,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           res.end(JSON.stringify({ error: 'Invalid payer address' }))
           return
         }
-        const rateResult = payerQueryRateLimiter.check(address.toLowerCase())
+        const rateResult = payerQueryRateLimiter.check(normalizeAddress(address))
         if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
         const chainId = params.get('chain_id')
         if (!chainId) {
@@ -832,7 +842,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           return
         }
         if (AUTH_ENABLED) {
-          const rateResult = authRateLimiter.check(address.toLowerCase())
+          const rateResult = authRateLimiter.check(normalizeAddress(address))
           if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
           const verified = await authenticateMerchant(req, res, address)
           if (!verified) return
@@ -880,7 +890,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           return
         }
         if (AUTH_ENABLED) {
-          const rateResult = authRateLimiter.check(address.toLowerCase())
+          const rateResult = authRateLimiter.check(normalizeAddress(address))
           if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
           const verified = await authenticateMerchant(req, res, address)
           if (!verified) return
@@ -941,7 +951,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         const reportKeyAuth = await authenticateByMerchantApiKey(req, res, config, address)
         if (reportKeyAuth === 'rate_limited') return
         if (!reportKeyAuth) {
-          const rateResult = authRateLimiter.check(address.toLowerCase())
+          const rateResult = authRateLimiter.check(normalizeAddress(address))
           if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
           const verified = await authenticateMerchant(req, res, address)
           if (!verified) return
@@ -960,9 +970,9 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           if (cached?.report_json) {
             report = cached.report_json as MonthlyReport
           } else {
-            report = await generateMonthlyReport(config.databaseUrl, chainIdNum, address.toLowerCase(), period)
+            report = await generateMonthlyReport(config.databaseUrl, chainIdNum, normalizeAddress(address), period)
             // Cache for future requests
-            await saveReport(config.databaseUrl, address.toLowerCase(), chainIdNum, period, cached?.cid ?? null, report)
+            await saveReport(config.databaseUrl, normalizeAddress(address), chainIdNum, period, cached?.cid ?? null, report)
           }
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify(report))
@@ -988,7 +998,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         const csvKeyAuth = await authenticateByMerchantApiKey(req, res, config, address)
         if (csvKeyAuth === 'rate_limited') return
         if (!csvKeyAuth) {
-          const rateResult = authRateLimiter.check(address.toLowerCase())
+          const rateResult = authRateLimiter.check(normalizeAddress(address))
           if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
           const verified = await authenticateMerchant(req, res, address)
           if (!verified) return
@@ -1007,13 +1017,13 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           if (cached?.report_json) {
             report = cached.report_json as MonthlyReport
           } else {
-            report = await generateMonthlyReport(config.databaseUrl, chainIdNum, address.toLowerCase(), period)
-            await saveReport(config.databaseUrl, address.toLowerCase(), chainIdNum, period, cached?.cid ?? null, report)
+            report = await generateMonthlyReport(config.databaseUrl, chainIdNum, normalizeAddress(address), period)
+            await saveReport(config.databaseUrl, normalizeAddress(address), chainIdNum, period, cached?.cid ?? null, report)
           }
           const csv = reportToCsv(report)
           res.writeHead(200, {
             'Content-Type': 'text/csv',
-            'Content-Disposition': `attachment; filename="report-${address.toLowerCase()}-${period}.csv"`,
+            'Content-Disposition': `attachment; filename="report-${normalizeAddress(address)}-${period}.csv"`,
           })
           res.end(csv)
         } catch (err) {
@@ -1069,7 +1079,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
 
         if (req.method === 'POST') {
           if (AUTH_ENABLED) {
-            const rateResult = authRateLimiter.check(address.toLowerCase())
+            const rateResult = authRateLimiter.check(normalizeAddress(address))
             if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
             const verified = await authenticateMerchant(req, res, address)
             if (!verified) return
@@ -1098,7 +1108,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
 
         if (req.method === 'PUT') {
           if (AUTH_ENABLED) {
-            const rateResult = authRateLimiter.check(address.toLowerCase())
+            const rateResult = authRateLimiter.check(normalizeAddress(address))
             if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
             const verified = await authenticateMerchant(req, res, address)
             if (!verified) return
@@ -1110,7 +1120,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
 
         if (req.method === 'PATCH') {
           if (AUTH_ENABLED) {
-            const rateResult = authRateLimiter.check(address.toLowerCase())
+            const rateResult = authRateLimiter.check(normalizeAddress(address))
             if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
             const verified = await authenticateMerchant(req, res, address)
             if (!verified) return
@@ -1122,7 +1132,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
 
         if (req.method === 'DELETE') {
           if (AUTH_ENABLED) {
-            const rateResult = authRateLimiter.check(address.toLowerCase())
+            const rateResult = authRateLimiter.check(normalizeAddress(address))
             if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
             const verified = await authenticateMerchant(req, res, address)
             if (!verified) return
@@ -1144,7 +1154,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         }
         // Webhook secret rotation always requires auth (credential management)
         {
-          const rateResult = authRateLimiter.check(address.toLowerCase())
+          const rateResult = authRateLimiter.check(normalizeAddress(address))
           if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
           const verified = await authenticateMerchant(req, res, address)
           if (!verified) return
@@ -1173,7 +1183,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         }
         // Webhook management always requires auth (PUT returns secret in plaintext)
         {
-          const rateResult = authRateLimiter.check(address.toLowerCase())
+          const rateResult = authRateLimiter.check(normalizeAddress(address))
           if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
           const verified = await authenticateMerchant(req, res, address)
           if (!verified) return
@@ -1246,7 +1256,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         // API key management always requires signature auth (unconditional —
         // an unauthenticated POST would mint credentials for any address)
         {
-          const rateResult = authRateLimiter.check(address.toLowerCase())
+          const rateResult = authRateLimiter.check(normalizeAddress(address))
           if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
           const verified = await authenticateMerchant(req, res, address)
           if (!verified) return
@@ -1281,7 +1291,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         }
         // API key revocation always requires auth
         {
-          const rateResult = authRateLimiter.check(address.toLowerCase())
+          const rateResult = authRateLimiter.check(normalizeAddress(address))
           if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
           const verified = await authenticateMerchant(req, res, address)
           if (!verified) return
@@ -1342,7 +1352,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         const db = getDb(config.databaseUrl)
         await db`
           INSERT INTO terms_acceptances (wallet_address, terms_version, message, signature, accepted_at)
-          VALUES (${address.toLowerCase()}, ${version}, ${message}, ${signature}, NOW())
+          VALUES (${normalizeAddress(address)}, ${version}, ${message}, ${signature}, NOW())
           ON CONFLICT (wallet_address, terms_version) DO UPDATE
           SET message = ${message}, signature = ${signature}, accepted_at = NOW()
         `
@@ -1372,7 +1382,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         const db = getDb(config.databaseUrl)
         const rows = await db`
           SELECT accepted_at FROM terms_acceptances
-          WHERE wallet_address = ${address.toLowerCase()} AND terms_version = ${version}
+          WHERE wallet_address = ${normalizeAddress(address)} AND terms_version = ${version}
           LIMIT 1
         `
         const accepted = rows.length > 0
@@ -1434,7 +1444,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         }
 
         // Also rate-limit by payer address
-        const rateResult = authRateLimiter.check(payer.toLowerCase())
+        const rateResult = authRateLimiter.check(normalizeAddress(payer))
         if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
 
         // Verify policyId exists and payer/merchant match the policy record
@@ -1443,8 +1453,8 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           SELECT id FROM policies
           WHERE id = ${policyId}
             AND chain_id = ${chainId}
-            AND payer = ${payer.toLowerCase()}
-            AND merchant = ${merchant.toLowerCase()}
+            AND payer = ${normalizeAddress(payer)}
+            AND merchant = ${normalizeAddress(merchant)}
         `
         if (policyRows.length === 0) {
           res.writeHead(404, { 'Content-Type': 'application/json' })
@@ -1571,7 +1581,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           const providedKey = req.headers['x-api-key'] as string | undefined
           const hasValidApiKey = statsApiKey && providedKey === statsApiKey
           if (!hasValidApiKey) {
-            const rateResult = authRateLimiter.check(address.toLowerCase())
+            const rateResult = authRateLimiter.check(normalizeAddress(address))
             if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
             const verified = await authenticateMerchant(req, res, address)
             if (!verified) return
@@ -1644,7 +1654,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
       if (path === '/logos' && req.method === 'POST') {
         if (AUTH_ENABLED) {
           const addressHeader = req.headers['x-address'] as string | undefined
-          const rateKey = addressHeader?.toLowerCase() || getClientIp(req)
+          const rateKey = (addressHeader ? normalizeAddress(addressHeader) : addressHeader) || getClientIp(req)
           const rateResult = authRateLimiter.check(rateKey)
           if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
           if (!addressHeader || !isValidAddress(addressHeader)) {
@@ -1722,7 +1732,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
       }
 
       // Merchant checkout links: create / list
-      const merchantCheckoutLinksMatch = path.match(/^\/merchants\/(0x[a-fA-F0-9]{40})\/checkout-links$/)
+      const merchantCheckoutLinksMatch = path.match(/^\/merchants\/(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})\/checkout-links$/)
       if (merchantCheckoutLinksMatch && req.method === 'POST') {
         const address = merchantCheckoutLinksMatch[1]
         // Auth: per-merchant API key → signature auth
@@ -1730,7 +1740,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         if (keyAuth === 'rate_limited') return
         if (!keyAuth) {
           if (AUTH_ENABLED) {
-            const rateResult = authRateLimiter.check(address.toLowerCase())
+            const rateResult = authRateLimiter.check(normalizeAddress(address))
             if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
             const verified = await authenticateMerchant(req, res, address)
             if (!verified) return
@@ -1778,7 +1788,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         }
         // Enforce per-merchant link limit to prevent unbounded growth
         const db = getDb(config.databaseUrl)
-        const [{ count: linkCount }] = await db<[{ count: number }]>`SELECT COUNT(*)::int AS count FROM checkout_links WHERE merchant_address = ${address.toLowerCase()}`
+        const [{ count: linkCount }] = await db<[{ count: number }]>`SELECT COUNT(*)::int AS count FROM checkout_links WHERE merchant_address = ${normalizeAddress(address)}`
         if (linkCount >= 500) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ error: 'Maximum checkout links reached (500). Delete unused links first.' }))
@@ -1818,7 +1828,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           return
         }
         res.writeHead(201, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ shortId, planId, merchantAddress: address.toLowerCase(), successUrl, cancelUrl, fields }))
+        res.end(JSON.stringify({ shortId, planId, merchantAddress: normalizeAddress(address), successUrl, cancelUrl, fields }))
         return
       }
 
@@ -1830,7 +1840,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         if (keyAuth === 'rate_limited') return
         if (!keyAuth) {
           if (AUTH_ENABLED) {
-            const rateResult = authRateLimiter.check(address.toLowerCase())
+            const rateResult = authRateLimiter.check(normalizeAddress(address))
             if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
             const verified = await authenticateMerchant(req, res, address)
             if (!verified) return
@@ -1842,7 +1852,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           links = await getCheckoutLinksByPlan(config.databaseUrl, planId, address)
         } else {
           const listDb = getDb(config.databaseUrl)
-          links = (await listDb`SELECT * FROM checkout_links WHERE merchant_address = ${address.toLowerCase()} ORDER BY created_at DESC LIMIT 500`) as unknown as CheckoutLinkRow[]
+          links = (await listDb`SELECT * FROM checkout_links WHERE merchant_address = ${normalizeAddress(address)} ORDER BY created_at DESC LIMIT 500`) as unknown as CheckoutLinkRow[]
         }
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify(links.map((l) => ({
@@ -1858,7 +1868,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
       }
 
       // Merchant checkout links: delete
-      const merchantCheckoutLinkDeleteMatch = path.match(/^\/merchants\/(0x[a-fA-F0-9]{40})\/checkout-links\/([^/]+)$/)
+      const merchantCheckoutLinkDeleteMatch = path.match(/^\/merchants\/(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})\/checkout-links\/([^/]+)$/)
       if (merchantCheckoutLinkDeleteMatch && req.method === 'DELETE') {
         const address = merchantCheckoutLinkDeleteMatch[1]
         const shortId = merchantCheckoutLinkDeleteMatch[2]
@@ -1867,7 +1877,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         if (keyAuth === 'rate_limited') return
         if (!keyAuth) {
           if (AUTH_ENABLED) {
-            const rateResult = authRateLimiter.check(address.toLowerCase())
+            const rateResult = authRateLimiter.check(normalizeAddress(address))
             if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
             const verified = await authenticateMerchant(req, res, address)
             if (!verified) return
@@ -1952,7 +1962,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           return
         }
 
-        const normalizedWallet = wallet.toLowerCase()
+        const normalizedWallet = normalizeAddress(wallet)
 
         // Rate limit per wallet
         const walletRate = pointsTrackRateLimiter.check(normalizedWallet)
@@ -1970,7 +1980,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
         try {
           const message = `AutoPay Points\nAction: ${action_id}\nWallet: ${normalizedWallet}\nTimestamp: ${timestamp}`
           const recovered = await recoverMessageAddress({ message, signature })
-          if (recovered.toLowerCase() !== normalizedWallet) {
+          if (normalizeAddress(recovered) !== normalizedWallet) {
             res.writeHead(400, { 'Content-Type': 'application/json' })
             res.end(JSON.stringify({ success: false, error: 'invalid_signature' }))
             return
@@ -2069,7 +2079,7 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
       // GET /points/referral/:address
       const pointsReferralMatch = path.match(/^\/points\/referral\/(0x[0-9a-fA-F]{40})$/)
       if (pointsReferralMatch && req.method === 'GET') {
-        const address = pointsReferralMatch[1].toLowerCase()
+        const address = normalizeAddress(pointsReferralMatch[1])
         const code = await getOrCreateReferralCode(config.databaseUrl, address)
         const stats = await getReferralStats(config.databaseUrl, address)
         res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -2097,13 +2107,13 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
           return
         }
 
-        const normalizedReferred = referred_wallet.toLowerCase()
+        const normalizedReferred = normalizeAddress(referred_wallet)
 
         // Verify signature
         try {
           const message = `AutoPay Referral\nCode: ${referral_code}\nWallet: ${normalizedReferred}\nTimestamp: ${timestamp}`
           const recovered = await recoverMessageAddress({ message, signature })
-          if (recovered.toLowerCase() !== normalizedReferred) {
+          if (normalizeAddress(recovered) !== normalizedReferred) {
             res.writeHead(400, { 'Content-Type': 'application/json' })
             res.end(JSON.stringify({ success: false, error: 'invalid_signature' }))
             return
@@ -2157,13 +2167,13 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
       }
 
       // GET /points/:address (must be after /points/leaderboard, /points/actions, etc.)
-      const pointsAddressMatch = path.match(/^\/points\/(0x[0-9a-fA-F]{40})$/)
+      const pointsAddressMatch = path.match(/^\/points\/(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/)
       if (pointsAddressMatch && req.method === 'GET') {
         const ipKey = getClientIp(req)
         const rateResult = pointsReadRateLimiter.check(ipKey)
         if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
 
-        const address = pointsAddressMatch[1].toLowerCase()
+        const address = normalizeAddress(pointsAddressMatch[1])
         const balance = await getPointsBalance(config.databaseUrl, address)
         const rankAll = await getWalletRank(config.databaseUrl, address, 'all')
         const rankMonthly = await getWalletRank(config.databaseUrl, address, 'monthly')
@@ -2188,13 +2198,13 @@ export async function createApiServer(config: RelayerConfig): Promise<Server> {
       }
 
       // GET /points/:address/history
-      const pointsHistoryMatch = path.match(/^\/points\/(0x[0-9a-fA-F]{40})\/history$/)
+      const pointsHistoryMatch = path.match(/^\/points\/(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})\/history$/)
       if (pointsHistoryMatch && req.method === 'GET') {
         const ipKey = getClientIp(req)
         const rateResult = pointsReadRateLimiter.check(ipKey)
         if (!rateResult.allowed) { sendRateLimited(res, rateResult); return }
 
-        const address = pointsHistoryMatch[1].toLowerCase()
+        const address = normalizeAddress(pointsHistoryMatch[1])
         const page = Math.max(1, parseInt(params.get('page') || '1'))
         const limit = Math.min(100, Math.max(1, parseInt(params.get('limit') || '20')))
 
@@ -2995,7 +3005,7 @@ async function handleMerchantStats(
   res: ServerResponse
 ) {
   const db = getDb(config.databaseUrl)
-  const addr = merchantAddress.toLowerCase()
+  const addr = normalizeAddress(merchantAddress)
 
   // Active subscribers: count active policies for this merchant
   const subscriberQuery = chainId != null
@@ -3233,7 +3243,7 @@ async function registerPayerContactAndMaybeVerify(args: {
   })
 
   logger.info(
-    { chainId, payer: payer.toLowerCase(), planId, planMerchant },
+    { chainId, payer: normalizeAddress(payer), planId, planMerchant },
     'Enqueued verification email'
   )
 }

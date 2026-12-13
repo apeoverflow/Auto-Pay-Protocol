@@ -2,6 +2,8 @@ import { randomBytes } from 'crypto'
 import { recoverMessageAddress } from 'viem'
 import type { IncomingMessage, ServerResponse } from 'http'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress, isEvmAddress, isSolanaAddress } from '../utils/address.js'
+import { getBase58Encoder, getPublicKeyFromAddress, getUtf8Encoder, signatureBytes, verifySignature, address as solAddress } from '@solana/kit'
 
 const logger = createLogger('auth')
 
@@ -14,9 +16,25 @@ const CLEANUP_INTERVAL_MS = 60_000
 
 // --- Validation regexes ---
 
-const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/
 const NONCE_RE = /^[a-f0-9]{64}$/
-const SIGNATURE_RE = /^0x[a-fA-F0-9]{130}$/
+const SIGNATURE_RE = /^0x[a-fA-F0-9]{130}$/ // EIP-191 (EVM)
+const SOLANA_SIGNATURE_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/ // ed25519, base58 (Solana)
+
+function isAuthAddress(a: string): boolean {
+  return isEvmAddress(a) || isSolanaAddress(a)
+}
+
+/** Verify a Solana wallet's ed25519 signMessage signature (base58) over `message`. */
+export async function verifySolanaMessage(addr: string, message: string, signatureB58: string): Promise<boolean> {
+  try {
+    const sig = new Uint8Array(getBase58Encoder().encode(signatureB58))
+    if (sig.length !== 64) return false
+    const key = await getPublicKeyFromAddress(solAddress(addr))
+    return await verifySignature(key, signatureBytes(sig), getUtf8Encoder().encode(message))
+  } catch {
+    return false
+  }
+}
 
 // --- Nonce store ---
 
@@ -74,7 +92,7 @@ export function handleNonceRequest(
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
   const address = url.searchParams.get('address')
 
-  if (!address || !ADDRESS_RE.test(address)) {
+  if (!address || !isAuthAddress(address)) {
     res.writeHead(400, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error: 'Valid address query parameter required' }))
     return
@@ -93,7 +111,7 @@ export function handleNonceRequest(
   const createdAt = new Date(now).toISOString()
 
   nonceStore.set(nonce, {
-    address: address.toLowerCase(),
+    address: normalizeAddress(address),
     createdAt: now,
     expiresAt,
   })
@@ -128,11 +146,11 @@ export async function authenticateMerchant(
   // Step 2: Validate header formats
   if (
     !headerAddress ||
-    !ADDRESS_RE.test(headerAddress) ||
+    !isAuthAddress(headerAddress) ||
     !headerNonce ||
     !NONCE_RE.test(headerNonce) ||
     !headerSignature ||
-    !SIGNATURE_RE.test(headerSignature)
+    !(isSolanaAddress(headerAddress) ? SOLANA_SIGNATURE_RE.test(headerSignature) : SIGNATURE_RE.test(headerSignature))
   ) {
     res.writeHead(401, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error: 'Invalid or expired authentication' }))
@@ -150,7 +168,7 @@ export async function authenticateMerchant(
   }
 
   // Step 4: Verify stored address matches header address (constant-time)
-  if (!timingSafeEqual(stored.address, headerAddress.toLowerCase())) {
+  if (!timingSafeEqual(stored.address, normalizeAddress(headerAddress))) {
     res.writeHead(401, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error: 'Invalid or expired authentication' }))
     return null
@@ -163,6 +181,23 @@ export async function authenticateMerchant(
   // Step 8: Delete nonce BEFORE recovery (single-use — prevents replay even on slow recovery)
   nonceStore.delete(headerNonce)
 
+  if (isSolanaAddress(headerAddress)) {
+    // Solana: ed25519 signature over the same message, verified against the
+    // address (which *is* the public key). Base58 compares are case-sensitive.
+    const ok = await verifySolanaMessage(headerAddress, message, headerSignature)
+    if (!ok) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Invalid or expired authentication' }))
+      return null
+    }
+    if (!timingSafeEqual(headerAddress, pathAddress)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Forbidden' }))
+      return null
+    }
+    return headerAddress
+  }
+
   try {
     // Step 6: Recover signer address from signature
     const recovered = await recoverMessageAddress({
@@ -171,21 +206,21 @@ export async function authenticateMerchant(
     })
 
     // Step 7: Compare recovered vs header address (constant-time, case-insensitive)
-    if (!timingSafeEqual(recovered.toLowerCase(), headerAddress.toLowerCase())) {
+    if (!timingSafeEqual(normalizeAddress(recovered), normalizeAddress(headerAddress))) {
       res.writeHead(401, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'Invalid or expired authentication' }))
       return null
     }
 
     // Step 9: Compare verified address vs path address
-    if (!timingSafeEqual(recovered.toLowerCase(), pathAddress.toLowerCase())) {
+    if (!timingSafeEqual(normalizeAddress(recovered), normalizeAddress(pathAddress))) {
       res.writeHead(403, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'Forbidden' }))
       return null
     }
 
     // Step 10: Return verified lowercase address
-    return recovered.toLowerCase()
+    return normalizeAddress(recovered)
   } catch (err) {
     logger.warn({ err }, 'Signature recovery failed')
     res.writeHead(401, { 'Content-Type': 'application/json' })

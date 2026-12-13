@@ -6,6 +6,8 @@ import { createChargeRecord, markChargeSuccess, markChargeFailed, incrementCharg
 import { queueWebhook } from '../db/webhooks.js'
 import { createLogger } from '../utils/logger.js'
 import { sleep } from '../utils/sleep.js'
+import { getEnabledChains } from '../config.js'
+import { isSolanaChain } from '../solana/config.js'
 
 const logger = createLogger('executor')
 
@@ -75,7 +77,9 @@ async function processChainCharges(
       const wasNew = await markChargeSuccess(
         config.databaseUrl,
         chargeId,
-        result.txHash!
+        result.txHash!,
+        // Solana has no protocol fee (the EVM fee is filled in by the indexer)
+        isSolanaChain(chainConfig) ? '0' : undefined
       )
 
       if (!wasNew) {
@@ -120,6 +124,7 @@ async function processChainCharges(
             merchant: policy.merchant,
             amount: result.amount ?? policy.charge_amount,
             txHash: result.txHash,
+            ...(isSolanaChain(chainConfig) ? { protocolFee: '0', planPda: policy.plan_pda ?? undefined } : {}),
           },
         } as WebhookPayload,
         chargeId
@@ -265,12 +270,15 @@ async function processChainCharges(
           'Max consecutive failures reached, cancelling policy'
         )
 
-        // Try on-chain cancel (may fail if on-chain failures haven't reached MAX_RETRIES)
-        const cancelResult = await cancelFailedPolicyOnChain(
-          policy.id,
-          config,
-          chainConfig.chainId
-        )
+        // Try on-chain cancel (may fail if on-chain failures haven't reached MAX_RETRIES).
+        // Solana has no on-chain failure counter: the relayer simply stops pulling.
+        const cancelResult = isSolanaChain(chainConfig)
+          ? { success: true as const, txHash: undefined, error: undefined }
+          : await cancelFailedPolicyOnChain(
+              policy.id,
+              config,
+              chainConfig.chainId
+            )
 
         if (!cancelResult.success) {
           logger.warn(
@@ -385,7 +393,12 @@ async function processChainCharges(
 
 // Run executor once for all chains
 export async function runExecutorOnce(config: RelayerConfig) {
-  const enabledChains = Object.values(config.chains).filter((c) => c.enabled)
+  // EVM: chains flagged enabled in config (unchanged behaviour).
+  // Solana: opt-in via ENABLED_CHAINS.
+  const enabledChains = [
+    ...Object.values(config.chains).filter((c) => c.enabled && !isSolanaChain(c)),
+    ...getEnabledChains(config).filter((c) => isSolanaChain(c)),
+  ]
 
   let totalProcessed = 0
   let totalSucceeded = 0

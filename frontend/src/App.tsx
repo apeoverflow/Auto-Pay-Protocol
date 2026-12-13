@@ -1,4 +1,6 @@
 import { Component, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { SolanaCheckoutPage } from './pages/SolanaCheckoutPage'
+import { isSolanaCheckoutUrl } from './lib/solana/api'
 
 import { SpeedInsights } from '@vercel/speed-insights/react'
 
@@ -251,7 +253,9 @@ function App() {
       <div className="relative h-screen w-screen overflow-hidden">
         {seoHead}
         <div className="route-layer">
-          <CheckoutPage />
+          {typeof window !== 'undefined' && isSolanaCheckoutUrl(window.location.search)
+            ? <SolanaCheckoutPage />
+            : <CheckoutPage />}
         </div>
       </div>
     )

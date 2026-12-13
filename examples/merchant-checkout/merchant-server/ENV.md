@@ -57,3 +57,36 @@ SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_KEY=eyJ...
 PORT=3002
 ```
+
+### Solana (mainnet or devnet)
+
+Set `CHAIN=solana` (mainnet) or `CHAIN=solanaDevnet`. The merchant address is
+your base58 Solana wallet; plans are on-chain Plan accounts of the official
+Solana Subscriptions program, published once with the relayer's
+`scripts/solana-create-plan.ts` (see `documentation/solana-setup.md`).
+There is no protocol fee and subscribers pay no network fees.
+
+```env
+CHAIN=solana
+MERCHANT_ADDRESS=<your base58 wallet>
+RELAYER_URL=https://relayer.autopayprotocol.com
+CHECKOUT_URL=https://autopayprotocol.com/checkout
+RPC_URL=https://<your-solana-rpc-provider>     # used to verify checkout transactions
+WEBHOOK_SECRET=<strong-random-secret>
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_KEY=eyJ...
+# Optional: only show these plans (on-chain plan PDAs or metadata plan ids)
+SOLANA_PLAN_PDAS=
+PLAN_IDS=
+```
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `SOLANA_PLAN_PDAS` | Comma-separated plan PDAs to list (default: all active plans for the merchant on the relayer) | — |
+| `EXPLORER_SUFFIX` | Explorer query suffix (e.g. `?cluster=devnet`) | From preset |
+
+Solana differences the demo handles:
+- `policy_id` in the success redirect is the subscription account address, `tx_hash` is the transaction signature.
+- `policy.revoked` carries `endTime`: a cancelled subscriber keeps access until the end of the paid period.
+- `policy.resumed` is sent if the subscriber undoes a cancellation before the period ends.
+- Shortest billing period is 1 hour (the program's minimum), so the 60-second demo plans are EVM-only.

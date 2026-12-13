@@ -1,5 +1,6 @@
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:projections')
 
@@ -42,7 +43,7 @@ export async function recomputePayer(
   payer: string
 ): Promise<{ projected12moMicro: bigint; activePolicyCount: number }> {
   const db = getDb(databaseUrl)
-  const payerLower = payer.toLowerCase()
+  const payerLower = normalizeAddress(payer)
 
   // Single statement: aggregate from policies, upsert into projections.
   // NUMERIC math throughout — charge_amount / interval / spending_cap /
@@ -99,7 +100,7 @@ export async function getProjection(
   payer: string
 ): Promise<PayerProjection | null> {
   const db = getDb(databaseUrl)
-  const payerLower = payer.toLowerCase()
+  const payerLower = normalizeAddress(payer)
 
   const rows = await db<Array<{
     chain_id: number
@@ -180,7 +181,7 @@ export async function verifyPayer(
   match: boolean
 }> {
   const db = getDb(databaseUrl)
-  const payerLower = payer.toLowerCase()
+  const payerLower = normalizeAddress(payer)
 
   const [live] = await db<Array<{ projected: string; cnt: number }>>`
     SELECT

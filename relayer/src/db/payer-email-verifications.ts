@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto'
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:payer-email-verifications')
 
@@ -44,11 +45,11 @@ export async function createVerificationToken(
     INSERT INTO payer_email_verifications (
       token, chain_id, payer, email, expires_at
     ) VALUES (
-      ${token}, ${chainId}, ${payer.toLowerCase()}, ${email.trim().toLowerCase()}, ${expiresAt}
+      ${token}, ${chainId}, ${normalizeAddress(payer)}, ${email.trim().toLowerCase()}, ${expiresAt}
     )
   `
 
-  logger.debug({ chainId, payer: payer.toLowerCase(), expiresAt }, 'Issued verification token')
+  logger.debug({ chainId, payer: normalizeAddress(payer), expiresAt }, 'Issued verification token')
   return { token, expiresAt }
 }
 

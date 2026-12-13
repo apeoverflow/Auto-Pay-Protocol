@@ -2,6 +2,10 @@
   "mcpServers": {
     "privy-docs": {
       "url": "https://docs.privy.io/mcp"
+    },
+    "solana-docs": {
+      "type": "http",
+      "url": "https://mcp.solana.com/mcp"
     }
   }
 }

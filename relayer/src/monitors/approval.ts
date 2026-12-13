@@ -7,6 +7,7 @@ import { queueWebhook } from '../db/webhooks.js'
 import { decide, type MonitorConfig, type MonitorObservation, type MonitorState } from './state.js'
 import { createLogger } from '../utils/logger.js'
 import { sleep } from '../utils/sleep.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('approval-monitor')
 
@@ -489,7 +490,7 @@ async function resolvePlanNames(
 
   const db = getDb(config.databaseUrl)
   const ids = pairs.map(([id]) => id)
-  const merchants = pairs.map(([, m]) => m.toLowerCase())
+  const merchants = pairs.map(([, m]) => normalizeAddress(m))
 
   const rows = await db<Array<{
     id: string; merchant_address: string; metadata: { plan?: { name?: string }; merchant?: { name?: string } }

@@ -15,6 +15,8 @@ import { estimateGas } from './gas-estimator.js'
 import { createLogger } from '../utils/logger.js'
 import { getPolicyByIdOnly } from '../db/policies.js'
 import { getChainConfig } from '../config.js'
+import { isSolanaChain } from '../solana/config.js'
+import { chargeSolanaPolicy } from '../solana/charge.js'
 
 const logger = createLogger('executor:charge')
 
@@ -87,6 +89,10 @@ export async function chargePolicy(
       policyId,
       error: `Unknown chain ${policy.chain_id}`,
     }
+  }
+
+  if (isSolanaChain(chainConfig)) {
+    return chargeSolanaPolicy(policy, chainConfig, config.databaseUrl)
   }
 
   const account = privateKeyToAccount(config.privateKey)
