@@ -340,7 +340,10 @@ export async function startSolanaReconcilerLoop(
   signal: AbortSignal
 ): Promise<void> {
   const discoverEvery = Math.max(1, parseInt(process.env.SOLANA_DISCOVER_EVERY_TICKS ?? '15', 10))
-  const discoverEnabled = (process.env.SOLANA_DISCOVER_PLANS ?? 'true').toLowerCase() !== 'false'
+  // Off by default: plans are registered when published through the API and
+  // on first checkout. Discovery scans every Plan account of the program,
+  // which is expensive on mainnet.
+  const discoverEnabled = (process.env.SOLANA_DISCOVER_PLANS ?? 'false').toLowerCase() === 'true'
   logger.info({ chainId: chain.chainId, pollIntervalMs: chain.pollIntervalMs, rpc: redact(chain.solana.rpcUrl) }, 'Starting Solana reconciler loop')
   let tick = 0
   while (!signal.aborted) {

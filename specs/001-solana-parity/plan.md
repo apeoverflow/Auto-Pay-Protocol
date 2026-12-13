@@ -10,7 +10,7 @@ Add Solana (mainnet-beta `101`, devnet `103`) as a settlement network on top of 
 
 **Language/Version**: TypeScript 5.x on Node ≥ 20 (relayer, examples), React 18 + Vite (frontend)
 
-**Primary Dependencies**: `@solana/subscriptions@0.5.0`, `@solana/kit@7.1.1`, `@solana-program/token@0.15.0`, `@solana-program/system@0.13.0`, `@solana-program/compute-budget@0.17.0` (pinned exactly, because `@solana/subscriptions` 0.5 peers on kit 7). The frontend uses `@wallet-standard/app` for wallet discovery, so it needs no adapter framework.
+**Primary Dependencies**: `@solana/subscriptions@0.5.0`, `@solana/kit@7.1.1`, `@solana-program/token@0.15.0`, `@solana-program/system@0.13.0`, `@solana-program/compute-budget@0.17.0` (pinned exactly, because `@solana/subscriptions` 0.5 peers on kit 7). The frontend implements the Wallet Standard discovery handshake directly (`frontend/src/lib/solana/wallet.ts`), so it needs no new dependency and no adapter framework.
 
 **Storage**: the existing Postgres. Migration `030_solana.sql` adds the `solana_plans` table and Solana columns on `policies`.
 
@@ -34,7 +34,7 @@ The constitution (`.specify/memory/constitution.md`) is still the unfilled templ
 |------|--------|
 | Builds only on the audited program (no custom program) | ✅ |
 | No fee is taken anywhere on Solana | ✅ `protocol_fee = 0` and amounts are transferred in full |
-| EVM behaviour unchanged (FR-033) | ✅ All Solana code is behind `chain kind === 'solana'`. One deliberate fix: the executor now honours `ENABLED_CHAINS` like the indexer already did. |
+| EVM behaviour unchanged (FR-033) | ✅ All Solana code is behind `chain kind === 'solana'`. EVM chain selection is untouched; Solana chains are opt-in via `ENABLED_CHAINS`. |
 
 ## Project Structure
 

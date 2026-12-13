@@ -19,7 +19,7 @@
 //   POST /solana/subscriptions/:pda/cap  -> lifetime cap (payer-signed message)
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { address, getBase64Encoder, getTransactionDecoder } from '@solana/kit'
+import { address, getBase64Encoder, getTransactionDecoder, getPublicKeyFromAddress, verifySignature } from '@solana/kit'
 import { fetchMaybeSubscriptionDelegation, PlanStatus } from '@solana/subscriptions'
 import type { RelayerConfig } from '../types.js'
 import { getEnabledChains, isMerchantAllowed } from '../config.js'
@@ -345,9 +345,17 @@ async function route(config: RelayerConfig, req: IncomingMessage, res: ServerRes
     } catch {
       throw new CheckoutError('transaction must be a base64 wire transaction', 'INVALID_TX')
     }
-    const entry = built.get(message)
-    if (!entry || entry.chainId !== chain.chainId || entry.expires < Date.now()) {
-      throw new CheckoutError('Unknown or expired transaction; prepare it again', 'UNKNOWN_TX', 409)
+    // Accept transactions this relayer built: either remembered by this
+    // instance, or carrying a valid relayer (fee payer) signature, which only
+    // this relayer can produce. The second path keeps submit working across
+    // multiple relayer replicas.
+    let entry = built.get(message)
+    if (entry && (entry.chainId !== chain.chainId || entry.expires < Date.now())) entry = undefined
+    if (!entry) {
+      if (!(await hasValidRelayerSignature(wire))) {
+        throw new CheckoutError('Unknown or expired transaction; prepare it again', 'UNKNOWN_TX', 409)
+      }
+      entry = { chainId: chain.chainId, expires: Date.now(), kind: 'relayed' }
     }
     if (!isFullySigned(wire)) throw new CheckoutError('Transaction is missing a wallet signature', 'NOT_SIGNED')
     try {
@@ -503,6 +511,19 @@ async function route(config: RelayerConfig, req: IncomingMessage, res: ServerRes
 
 export function capMessage(subscriptionPda: string, cap: bigint, issuedAt: string): string {
   return `AutoPay: set lifetime spending cap\nSubscription: ${subscriptionPda}\nCap: ${cap.toString()}\nIssued At: ${issuedAt}`
+}
+
+async function hasValidRelayerSignature(wire: string): Promise<boolean> {
+  try {
+    const relayer = await getRelayerSolanaSigner()
+    const tx = getTransactionDecoder().decode(getBase64Encoder().encode(wire))
+    const sig = tx.signatures[relayer.address]
+    if (!sig) return false
+    const key = await getPublicKeyFromAddress(relayer.address)
+    return await verifySignature(key, sig, tx.messageBytes)
+  } catch {
+    return false
+  }
 }
 
 async function loadSubscription(chain: SolanaChainConfig, subscriptionPda: string) {

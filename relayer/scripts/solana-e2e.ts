@@ -29,7 +29,7 @@ import {
   type KeyPairSigner,
 } from '@solana/kit'
 import { SOLANA_CHAIN_CONFIGS } from '../src/solana/config.js'
-import { buildCheckoutTransaction } from '../src/solana/transactions.js'
+import { buildCheckoutTransaction, buildCancelTransaction } from '../src/solana/transactions.js'
 import { sendAndConfirm, getRpc } from '../src/solana/rpc.js'
 import { airdrop, mintTo, tokenBalance } from './solana-localnet.js'
 import { capMessage } from '../src/solana/api.js'
@@ -195,6 +195,16 @@ async function main() {
     body: JSON.stringify({ chainId: chain.chainId, transaction: co.transaction }),
   })
   check(rogue.status === 409 || rogue.status === 400, `submit refuses transactions it did not build/already sent (${rogue.status})`)
+
+  // A transaction fee-paid by someone else (not built by the relayer) is refused
+  const imposter = await newSigner()
+  await airdrop(chain, imposter.address, 1)
+  const forged = await buildCancelTransaction(chain, imposter, { subscriber: alice.address, planPda })
+  const forgedRes = await fetch(`${RELAYER}/solana/submit`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chainId: chain.chainId, transaction: await sign(forged.transaction, alice) }),
+  })
+  check(forgedRes.status === 409, `submit refuses transactions not signed by the relayer (${forgedRes.status})`)
 
   await sql.end()
   console.log(failures === 0 ? '\nALL PASSED' : `\n${failures} FAILED`)

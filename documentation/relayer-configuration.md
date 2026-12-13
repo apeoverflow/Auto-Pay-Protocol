@@ -19,6 +19,7 @@ The AutoPay relayer is configured entirely through environment variables. This r
 | `TEMPO_RPC` | No | `https://rpc.tempo.xyz` | Tempo Mainnet RPC URL |
 | `BASE_SEPOLIA_RPC` | No | `https://sepolia.base.org` | Base Sepolia (testnet) RPC URL |
 | `ENABLED_CHAINS` | No | *(all enabled in chains.json)* | Override enabled chains (e.g., `base,arbitrum,flowEvm,polkadotHub,tempo`) |
+| `RELAYER_SOLANA_SECRET_KEY` | If Solana enabled | - | Relayer Solana keypair (JSON byte array or base58). Add `solana`/`solanaDevnet` to `ENABLED_CHAINS` to enable Solana. All `SOLANA_*` options: [Solana setup guide](./solana-setup.md#3-railway-configuration-relayer) |
 | `PORT` | No | `3001` | API server port |
 | `LOG_LEVEL` | No | `info` | Log level: `debug`, `info`, `warn`, `error` |
 | `RETRY_PRESET` | No | `standard` | Retry preset: `aggressive`, `standard`, `conservative`, `custom` |
