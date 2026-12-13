@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain (3 open: FR-010 lifetime cap, FR-030 logo tier, FR-033 EVM scope)
+- [x] No [NEEDS CLARIFICATION] markers remain (FR-010, FR-030, FR-033 resolved 2026-12-13)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -32,4 +32,4 @@
 ## Notes
 
 - Implementation detail is intentionally confined to `parity-matrix.md`. The one exception in `spec.md` is the named Solana Subscriptions program (in Assumptions), because "build on that program, no custom program" is a stated constraint of the feature, not a design choice.
-- The 3 clarification markers are presented to the stakeholder. Run `/speckit-clarify` or answer them inline, then `/speckit-plan`.
+- The 3 clarifications were resolved by the stakeholder on 2026-12-13 (recommended options). The spec is ready for `/speckit-plan`.

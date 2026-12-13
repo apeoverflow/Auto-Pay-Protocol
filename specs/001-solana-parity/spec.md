@@ -4,11 +4,19 @@
 
 **Created**: 2026-12-13
 
-**Status**: Draft
+**Status**: Ready for planning
 
 **Input**: User description: "AutoPay on Solana — a complete 1-to-1 parity specification of the existing EVM AutoPay Protocol, rebuilt on top of the official Solana Subscriptions & Allowances program (Plan + Subscription + Subscription Authority model) instead of a custom contract. Enumerate every capability of the EVM version and, for each one, state the Solana equivalent, whether it is native to the subscriptions program, provided off-chain by the AutoPay service, or a deliberate gap — and make it work comparably for everything the EVM version does. Remove ALL fees (no protocol fee, no per-merchant fee overrides, no fee withdrawal, no admin fee page, no minimum-charge gate or whitelist exemption); every capability is a free tier; the ONLY monetization is a paid Custom Branding tier, itself billed as a subscription through the same Solana program. Build strictly on top of the existing audited program — no custom on-chain program."
 
 > Companion document: [`parity-matrix.md`](./parity-matrix.md) holds the line-by-line EVM → Solana comparison (every contract function, relayer endpoint, SDK surface and screen). This spec states *what* must be true for users; the matrix is the evidence that nothing was dropped.
+
+## Clarifications
+
+### Session 2026-12-13
+
+- Q: How is a subscriber's lifetime spending cap enforced, given the Solana program only limits spending per period? → A: The AutoPay charging service enforces it. The subscriber signs the cap, AutoPay refuses charges above it, and the per-period limit stays on-chain. (FR-010)
+- Q: Does the merchant logo on checkout stay free or move into the paid Custom Branding tier? → A: It stays free (EVM parity). (FR-030)
+- Q: Does the fee-free, branding-only model also apply to the existing EVM chains? → A: Solana only for this feature. EVM keeps its current contract and fees. (FR-033)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -157,7 +165,7 @@ Payers can bring USDC from other chains into their Solana wallet, send one-off p
 - **FR-007**: The first period's charge MUST be collected in the same confirmation as subscription creation. If it cannot be collected, no subscription is created.
 - **FR-008**: Subscribers MUST be able to cancel. Cancellation takes effect at the end of the current paid period, and no charge may occur after that point.
 - **FR-009**: Subscribers MUST be able to resume a pending cancellation before it takes effect, without being double-charged.
-- **FR-010**: Subscribers MUST be able to set, raise, lower or remove a lifetime spending cap per subscription. A cap cannot be set below the amount already spent. Reaching the cap ends charging and emits a completion event. [NEEDS CLARIFICATION: The Solana program enforces a per-period limit on-chain but has no per-subscription lifetime cap. Accept a service-enforced lifetime cap (charges stop and are refused by AutoPay, but the cap is not a cryptographic guarantee), or drop lifetime caps for Solana?]
+- **FR-010**: Subscribers MUST be able to set, raise, lower or remove a lifetime spending cap per subscription. A cap cannot be set below the amount already spent. Reaching the cap ends charging and emits a completion event. The lifetime cap is enforced by the AutoPay charging service: a cap the subscriber signs is stored off-chain, and AutoPay refuses any charge that would exceed it. Unlike the per-period limit (FR-014), it is not guaranteed on-chain, and the subscriber is told this where they set the cap.
 - **FR-011**: Subscribers MUST have a wallet-level control that stops all AutoPay charges for a token at once, operable without AutoPay's cooperation.
 - **FR-012**: Subscribers MUST be able to reclaim any setup deposit once a subscription or authorization is closed.
 - **FR-013**: Subscribers MUST see per subscription: status, amount, period, next charge time, amount charged this period, total spent, remaining cap, and charge history.
@@ -192,13 +200,13 @@ Payers can bring USDC from other chains into their Solana wallet, send one-off p
 
 **Custom Branding (sole monetization)**
 
-- **FR-030**: The Custom Branding tier MUST unlock exactly: custom theme colours and badge, hero/cover imagery, removal of "Powered by AutoPay" on checkout and emails, a merchant custom checkout domain, and merchant-branded transactional emails and receipts. [NEEDS CLARIFICATION: Should the merchant logo on checkout stay free (EVM parity: logo upload is free today) or move into the paid tier?]
+- **FR-030**: The Custom Branding tier MUST unlock exactly: custom theme colours and badge, hero/cover imagery, removal of "Powered by AutoPay" on checkout and emails, a merchant custom checkout domain, and merchant-branded transactional emails and receipts. The merchant logo on checkout stays free (EVM parity). Only the items listed above are paid.
 - **FR-031**: Custom Branding MUST be purchased as a subscription to an AutoPay-owned plan on the same Solana program, at a price the operator configures. The entitlement MUST be active exactly while that subscription is active.
 - **FR-032**: Losing the branding entitlement MUST only revert presentation. Payments, subscriptions, webhooks, reports and data access MUST be unaffected.
 
 **Scope**
 
-- **FR-033**: The existing EVM deployments MUST continue operating unchanged. Solana is added as a new settlement network and selected from the existing chain selector. [NEEDS CLARIFICATION: Should fee removal and the branding-only model also apply to the existing EVM chains (requires a contract migration, since the 2.5% fee is a compile-time constant), or to Solana only?]
+- **FR-033**: The existing EVM deployments MUST continue operating unchanged, including their current fee model. Solana is added as a new settlement network and selected from the existing chain selector. Fee removal and the branding-only model apply to Solana only in this feature. Extending them to EVM chains (which needs a new contract, because the 2.5% fee is a compile-time constant) is out of scope.
 
 ### Key Entities
 

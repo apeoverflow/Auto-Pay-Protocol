@@ -26,7 +26,7 @@
 | 1.2 | `createPolicy(merchant, amount, interval, cap, metadataUrl)`: payer builds the terms | Merchant `create_plan` once (`amount`, `period_hours`, `end_ts`, `destinations[4]`, `pullers[4]`, `metadata_uri[128]`). Subscriber calls `subscribe(plan_id, expected_* terms, expected_init_id)` | ✅ | The model flips to merchant-published, immutable terms, and `subscribe` rejects on a terms mismatch. This is a trust upgrade over EVM, where the merchant had no on-chain say in the terms. |
 | 1.3 | First charge executed inside `createPolicy` | One transaction: `[init SA?] + subscribe + transfer_subscription`. The subscriber signs and the AutoPay puller co-signs | 🛠 | The transaction is atomic: if the pull fails, the subscription is not created. It needs the charging service online at checkout. |
 | 1.4 | `MIN_INTERVAL` 1 min … `MAX_INTERVAL` 365 d | `period_hours` 1 … 8760 | ⚠️ | Sub-hour plans are not possible. Mitigation: `create_recurring_delegation` takes `period_length_s` (1 s … 365 d) for agent and demo use (spec FR-022). |
-| 1.5 | `spendingCap`: lifetime cap enforced in `charge()` | No per-subscription lifetime cap. A **per-period cap** (`amount`) is enforced on-chain, and `plan.end_ts` bounds the plan | ⚠️ | Mitigation: an off-chain cap signed by the payer and enforced by the charging service, so it is not trustless. Worst-case exposure is still bounded on-chain per period, and the payer kill-switch (1.7b) is always available. Open question: spec FR-010. |
+| 1.5 | `spendingCap`: lifetime cap enforced in `charge()` | No per-subscription lifetime cap. A **per-period cap** (`amount`) is enforced on-chain, and `plan.end_ts` bounds the plan | ⚠️ | Mitigation: an off-chain cap signed by the payer and enforced by the charging service, so it is not trustless. Worst-case exposure is still bounded on-chain per period, and the payer kill-switch (1.7b) is always available. Decided (spec FR-010): AutoPay enforces the cap. |
 | 1.6 | `updateSpendingCap(policyId, newCap)` | Payer-signed off-chain message (ed25519) to the API | 🛠 | Same rules: `newCap ≥ totalSpent`, and 0 = unlimited. |
 | 1.7a | `revokePolicy()`: immediate stop | `cancel_subscription`: `expires_at_ts = end of current period` (grace). `cancel_subscription_now` gives an immediate stop with subscriber **and** merchant signatures. `revoke_delegation` closes and refunds rent after expiry | ✅ | The semantics differ. The paid period runs out instead of being cut off. This is fairer to the payer, since EVM charged up front and then cut service immediately. |
 | 1.7b | (none) | Payer closes the SA (`close_subscription_authority`) or rotates `init_id`. Every delegation for that mint dies | ➕ | A wallet-level kill switch (spec FR-011). Rent is reclaimable via `revoke_abandoned_*`. |
@@ -48,7 +48,7 @@
 | 1.23 | Price change = new policy | Price change = new plan. `update_plan` covers status (Sunset), shortening `end_ts`, `pullers` and `metadata_uri`. `delete_plan` runs after expiry | ✅ | |
 | 1.24 | (none) | Ghost-plan protection: terms snapshot plus `check_plan_terms()` | ➕ | |
 | 1.25 | ERC-20 USDC (USDC.e on Tempo) | SPL Token and Token-2022 (incl. transfer hooks). Not supported: destinations with `MemoTransfer` | ✅ | Validate at plan creation. |
-| 1.26 | Deployed on Base, Arbitrum, Flow EVM, Polkadot Hub, Tempo, Base Sepolia | Solana mainnet-beta and devnet (same program ID) | ✅ | Added to the chain selector (spec FR-033). |
+| 1.26 | Deployed on Base, Arbitrum, Flow EVM, Polkadot Hub, Tempo, Base Sepolia | Solana mainnet-beta and devnet (same program ID) | ✅ | Added to the chain selector. Fee-free applies to Solana only, and EVM chains keep the 2.5% fee (spec FR-033). |
 | 1.27 | (none) | `create_fixed_delegation` / `create_recurring_delegation` + `transfer_fixed` / `transfer_recurring` | ➕ | Payer-defined allowances for agents and pay-per-use (spec FR-022). |
 
 ## 2. Relayer: indexer, executor and monitors
@@ -128,7 +128,7 @@
 | Gas / rent | Tempo sponsored; other chains paid by the user | Sponsored on the free tier, with abuse caps |
 | Checkout theme | `display.color` / `badge` in metadata, free | **Paid**: Custom Branding |
 | Merchant name, plan text, features | Free | Free |
-| Merchant logo on checkout | Free | Free by default *(open question, spec FR-030)* |
+| Merchant logo on checkout | Free | Free (spec FR-030) |
 | "Powered by AutoPay" removal | Not available | **Paid** |
 | Custom checkout domain | Not available | **Paid** |
 | Merchant-branded emails / receipts | Not available (AutoPay-branded) | **Paid** |
