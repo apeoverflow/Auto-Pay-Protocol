@@ -13,6 +13,9 @@ import { isIpfsEnabled, IPFS_PROVIDER } from './lib/ipfs.js'
 import { createLogger } from './utils/logger.js'
 import { privateKeyToAccount } from 'viem/accounts'
 import { setMaxListeners } from 'node:events'
+import { isSolanaChain } from './solana/config.js'
+import { hasSolanaKey, getRelayerSolanaSigner } from './solana/keys.js'
+import { startSolanaReconcilerLoop } from './solana/reconciler.js'
 
 const logger = createLogger('relayer')
 
@@ -21,9 +24,15 @@ export async function startRelayer() {
 
   const config = loadConfig()
 
-  // Log the relayer wallet address
-  const account = privateKeyToAccount(config.privateKey)
-  logger.info({ wallet: account.address }, 'Relayer wallet')
+  // Log the relayer wallet address(es)
+  if (config.privateKey) {
+    const account = privateKeyToAccount(config.privateKey)
+    logger.info({ wallet: account.address }, 'Relayer wallet')
+  }
+  if (hasSolanaKey()) {
+    const solSigner = await getRelayerSolanaSigner()
+    logger.info({ wallet: solSigner.address }, 'Relayer Solana wallet (puller / fee payer)')
+  }
 
   // Warn if auth is disabled
   if (process.env.AUTH_ENABLED !== 'true') {
@@ -70,7 +79,9 @@ export async function startRelayer() {
 
   // Start indexer loops (one per chain)
   const indexerPromises = enabledChains.map((chainConfig) =>
-    startIndexerLoop(
+    isSolanaChain(chainConfig)
+      ? startSolanaReconcilerLoop(chainConfig, config.databaseUrl, config.merchantAddresses, abortController.signal)
+      : startIndexerLoop(
       chainConfig,
       config.databaseUrl,
       config.merchantAddresses,
@@ -93,9 +104,11 @@ export async function startRelayer() {
 
   // Start approval-monitor loops (one per chain — reads allowances, decides on
   // low-approval notifications). Feature-flagged; skips if disabled.
-  const approvalMonitorPromises = enabledChains.map((chainConfig) =>
-    startApprovalMonitorLoop(config, chainConfig, abortController.signal)
-  )
+  // Not applicable to Solana: the subscription authority holds an unlimited
+  // delegate, so there is no allowance to run low.
+  const approvalMonitorPromises = enabledChains
+    .filter((chainConfig) => !isSolanaChain(chainConfig))
+    .map((chainConfig) => startApprovalMonitorLoop(config, chainConfig, abortController.signal))
 
   // Best-effort IPFS backfill for plans that failed archival at create/update.
   // No-op when IPFS provider isn't configured. DB stays authoritative regardless.

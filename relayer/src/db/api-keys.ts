@@ -1,6 +1,7 @@
 import { randomBytes, createHash } from 'crypto'
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:api-keys')
 
@@ -38,7 +39,7 @@ export async function createApiKey(
   label: string
 ): Promise<{ key: string; id: number; keyPrefix: string; label: string; createdAt: Date }> {
   const db = getDb(databaseUrl)
-  const addr = merchant.toLowerCase()
+  const addr = normalizeAddress(merchant)
 
   const secret = randomBytes(32).toString('hex')
   const key = `${KEY_PREFIX}${secret}`
@@ -96,7 +97,7 @@ export async function listApiKeys(
   merchant: string
 ): Promise<ApiKeyPublic[]> {
   const db = getDb(databaseUrl)
-  const addr = merchant.toLowerCase()
+  const addr = normalizeAddress(merchant)
 
   const rows = await db<ApiKeyRow[]>`
     SELECT id, key_prefix, label, created_at, last_used_at
@@ -123,7 +124,7 @@ export async function revokeApiKey(
   keyId: number
 ): Promise<boolean> {
   const db = getDb(databaseUrl)
-  const addr = merchant.toLowerCase()
+  const addr = normalizeAddress(merchant)
 
   const result = await db`
     UPDATE merchant_api_keys

@@ -2,6 +2,7 @@ import { generateMonthlyReport, type MonthlyReport } from './generate.js'
 import { uploadJSON } from '../lib/ipfs.js'
 import { saveReport } from '../db/reports.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('reports:upload')
 
@@ -15,7 +16,7 @@ export async function generateAndSaveReport(
   merchantAddress: string,
   period: string
 ): Promise<{ report: MonthlyReport; cid: null }> {
-  const addr = merchantAddress.toLowerCase()
+  const addr = normalizeAddress(merchantAddress)
 
   const report = await generateMonthlyReport(databaseUrl, chainId, addr, period)
 
@@ -36,7 +37,7 @@ export async function generateAndUploadReport(
   merchantAddress: string,
   period: string
 ): Promise<{ report: MonthlyReport; cid: string }> {
-  const addr = merchantAddress.toLowerCase()
+  const addr = normalizeAddress(merchantAddress)
 
   const report = await generateMonthlyReport(databaseUrl, chainId, addr, period)
 

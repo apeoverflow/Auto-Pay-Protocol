@@ -28,3 +28,4 @@ logs/
 
 # Docker data (local development)
 postgres-data/
+scripts/.localnet.json

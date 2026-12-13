@@ -13,6 +13,7 @@ import { insertSubscriberData } from '../db/subscribers.js'
 import { recomputePayer } from '../db/projections.js'
 import { createLogger } from '../utils/logger.js'
 import { sleep } from '../utils/sleep.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('indexer')
 
@@ -66,7 +67,7 @@ export async function runIndexerOnce(
 
   const isMerchantMatch = (merchant: string): boolean => {
     if (!merchantAddresses) return true
-    return merchantAddresses.has(merchant.toLowerCase())
+    return merchantAddresses.has(normalizeAddress(merchant))
   }
 
   let eventsProcessed = 0

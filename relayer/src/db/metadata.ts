@@ -1,5 +1,6 @@
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:metadata')
 
@@ -83,7 +84,7 @@ export async function insertPlanMetadata(
   const jsonValue = metadata as any
   const result = await db`
     INSERT INTO plan_metadata (id, merchant_address, metadata, amount, interval_label, spending_cap, status, updated_at)
-    VALUES (${id}, ${merchantAddress.toLowerCase()}, ${db.json(jsonValue)}, ${amount}, ${intervalLabel}, ${spendingCap}, ${status}, NOW())
+    VALUES (${id}, ${normalizeAddress(merchantAddress)}, ${db.json(jsonValue)}, ${amount}, ${intervalLabel}, ${spendingCap}, ${status}, NOW())
     ON CONFLICT (id, merchant_address) DO NOTHING
     RETURNING id
   `
@@ -126,7 +127,7 @@ export async function updatePlanMetadata(
       status = ${status},
       updated_at = NOW()
     WHERE id = ${id}
-      AND merchant_address = ${merchantAddress.toLowerCase()}
+      AND merchant_address = ${normalizeAddress(merchantAddress)}
     RETURNING id
   `
 
@@ -160,7 +161,7 @@ export async function upsertPlanMetadata(
   const jsonValue = metadata as any
   await db`
     INSERT INTO plan_metadata (id, merchant_address, metadata, amount, interval_label, spending_cap, status, updated_at)
-    VALUES (${id}, ${merchantAddress.toLowerCase()}, ${db.json(jsonValue)}, ${amount}, ${intervalLabel}, ${spendingCap}, ${status}, NOW())
+    VALUES (${id}, ${normalizeAddress(merchantAddress)}, ${db.json(jsonValue)}, ${amount}, ${intervalLabel}, ${spendingCap}, ${status}, NOW())
     ON CONFLICT (id, merchant_address) DO UPDATE
     SET
       metadata = ${db.json(jsonValue)},
@@ -193,7 +194,7 @@ export async function setPlanIpfsCid(
         ipfs_upload_attempts = 0,
         ipfs_last_error = NULL,
         updated_at = NOW()
-    WHERE id = ${id} AND merchant_address = ${merchantAddress.toLowerCase()}
+    WHERE id = ${id} AND merchant_address = ${normalizeAddress(merchantAddress)}
   `
 
   logger.info({ id, merchantAddress, ipfsCid }, 'Set plan IPFS CID')
@@ -226,7 +227,7 @@ export async function clearPlanIpfsCidForReupload(
         ipfs_upload_attempts = 0,
         ipfs_last_error = NULL,
         ipfs_next_attempt_at = NOW()
-    WHERE id = ${id} AND merchant_address = ${merchantAddress.toLowerCase()}
+    WHERE id = ${id} AND merchant_address = ${normalizeAddress(merchantAddress)}
   `
 }
 
@@ -253,7 +254,7 @@ export async function markPlanIpfsUploadFailed(
     SET ipfs_upload_attempts = ${priorAttempts + 1},
         ipfs_last_error = ${error.slice(0, 2000)},
         ipfs_next_attempt_at = ${nextAttemptAt}
-    WHERE id = ${id} AND merchant_address = ${merchantAddress.toLowerCase()}
+    WHERE id = ${id} AND merchant_address = ${normalizeAddress(merchantAddress)}
   `
 }
 
@@ -288,7 +289,7 @@ export async function getPlanMetadata(
   if (merchantAddress) {
     const rows = await db<PlanMetadataRow[]>`
       SELECT * FROM plan_metadata
-      WHERE id = ${id} AND merchant_address = ${merchantAddress.toLowerCase()}
+      WHERE id = ${id} AND merchant_address = ${normalizeAddress(merchantAddress)}
     `
     return rows[0] ?? null
   }
@@ -311,7 +312,7 @@ export async function getPlanMetadataByMerchant(
   if (status) {
     const rows = await db<PlanMetadataRow[]>`
       SELECT * FROM plan_metadata
-      WHERE merchant_address = ${merchantAddress.toLowerCase()}
+      WHERE merchant_address = ${normalizeAddress(merchantAddress)}
         AND status = ${status}
       ORDER BY created_at DESC
     `
@@ -320,7 +321,7 @@ export async function getPlanMetadataByMerchant(
 
   const rows = await db<PlanMetadataRow[]>`
     SELECT * FROM plan_metadata
-    WHERE merchant_address = ${merchantAddress.toLowerCase()}
+    WHERE merchant_address = ${normalizeAddress(merchantAddress)}
     ORDER BY created_at DESC
   `
 
@@ -337,7 +338,7 @@ export async function deletePlanMetadata(
   const result = merchantAddress
     ? await db`
         DELETE FROM plan_metadata
-        WHERE id = ${id} AND merchant_address = ${merchantAddress.toLowerCase()}
+        WHERE id = ${id} AND merchant_address = ${normalizeAddress(merchantAddress)}
         RETURNING id
       `
     : await db`

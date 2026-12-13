@@ -1,5 +1,6 @@
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:reports')
 
@@ -21,7 +22,7 @@ export async function saveReport(
   reportJson?: unknown
 ): Promise<void> {
   const db = getDb(databaseUrl)
-  const addr = merchantAddress.toLowerCase()
+  const addr = normalizeAddress(merchantAddress)
 
   if (reportJson !== undefined) {
     const jsonVal = reportJson as any
@@ -52,7 +53,7 @@ export async function getReportsByMerchant(
   chainId?: number
 ): Promise<ReportRow[]> {
   const db = getDb(databaseUrl)
-  const addr = merchantAddress.toLowerCase()
+  const addr = normalizeAddress(merchantAddress)
   const chainFilter = chainId != null ? db`AND chain_id = ${chainId}` : db``
 
   const rows = await db<ReportRow[]>`
@@ -73,7 +74,7 @@ export async function getReport(
   period: string
 ): Promise<ReportRow | null> {
   const db = getDb(databaseUrl)
-  const addr = merchantAddress.toLowerCase()
+  const addr = normalizeAddress(merchantAddress)
 
   const rows = await db<ReportRow[]>`
     SELECT merchant_address, chain_id, period, cid, report_json, created_at

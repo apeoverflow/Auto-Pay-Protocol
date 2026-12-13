@@ -1,6 +1,7 @@
 import type { PolicyRow, PolicyCreatedEvent, PolicyRevokedEvent } from '../types.js'
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:policies')
 
@@ -11,8 +12,8 @@ const logger = createLogger('db:policies')
 function extractPlanRef(metadataUrl: string | null): { planId: string; planMerchant: string } | null {
   if (!metadataUrl) return null
   // New format: /metadata/0xABC.../pro-plan
-  const newMatch = metadataUrl.match(/\/metadata\/(0x[a-fA-F0-9]{40})\/([^/?#]+)$/)
-  if (newMatch) return { planMerchant: newMatch[1].toLowerCase(), planId: newMatch[2] }
+  const newMatch = metadataUrl.match(/\/metadata\/(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})\/([^/?#]+)$/)
+  if (newMatch) return { planMerchant: normalizeAddress(newMatch[1]), planId: newMatch[2] }
   // Legacy format: /metadata/pro-plan (merchant unknown in URL)
   const legacyMatch = metadataUrl.match(/\/metadata\/([^/?#]+)$/)
   if (legacyMatch) return { planMerchant: '', planId: legacyMatch[1] }
@@ -43,8 +44,8 @@ export async function insertPolicy(
     ) VALUES (
       ${event.policyId},
       ${chainId},
-      ${event.payer.toLowerCase()},
-      ${event.merchant.toLowerCase()},
+      ${normalizeAddress(event.payer)},
+      ${normalizeAddress(event.merchant)},
       ${event.chargeAmount.toString()},
       ${event.spendingCap.toString()},
       ${event.interval},
@@ -310,7 +311,7 @@ export async function getPoliciesByPayer(
   limit: number
 ): Promise<{ policies: PolicyRow[]; total: number }> {
   const db = getDb(databaseUrl)
-  const addr = payerAddress.toLowerCase()
+  const addr = normalizeAddress(payerAddress)
   const offset = (page - 1) * limit
 
   const activeFilter = active === null

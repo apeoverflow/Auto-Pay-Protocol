@@ -1,5 +1,6 @@
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:payments')
 
@@ -28,7 +29,7 @@ export async function insertPayment(
   const db = getDb(databaseUrl)
   const result = await db`
     INSERT INTO payments (chain_id, from_address, to_address, amount, tx_hash, block_number, note)
-    VALUES (${chainId}, ${from.toLowerCase()}, ${to.toLowerCase()}, ${amount}, ${txHash.toLowerCase()}, ${blockNumber ?? null}, ${note ?? null})
+    VALUES (${chainId}, ${normalizeAddress(from)}, ${normalizeAddress(to)}, ${amount}, ${normalizeAddress(txHash)}, ${blockNumber ?? null}, ${note ?? null})
     ON CONFLICT (tx_hash) DO NOTHING
     RETURNING id
   `
@@ -46,7 +47,7 @@ export async function getPaymentsByAddress(
   offset = 0
 ): Promise<{ payments: PaymentRow[]; total: number }> {
   const db = getDb(databaseUrl)
-  const addr = address.toLowerCase()
+  const addr = normalizeAddress(address)
 
   const payments = await db`
     SELECT * FROM payments

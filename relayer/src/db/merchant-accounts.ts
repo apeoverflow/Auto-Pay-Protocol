@@ -1,5 +1,6 @@
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:merchant-accounts')
 
@@ -19,7 +20,7 @@ export async function getMerchantAccount(
 
   const rows = await db<MerchantAccount[]>`
     SELECT * FROM merchant_accounts
-    WHERE address = ${address.toLowerCase()}
+    WHERE address = ${normalizeAddress(address)}
   `
 
   return rows[0] ?? null
@@ -35,7 +36,7 @@ export async function createMerchantAccount(
 
   const rows = await db<MerchantAccount[]>`
     INSERT INTO merchant_accounts (address, email, supabase_user_id)
-    VALUES (${address.toLowerCase()}, ${email.toLowerCase()}, ${supabaseUserId ?? null})
+    VALUES (${normalizeAddress(address)}, ${email.toLowerCase()}, ${supabaseUserId ?? null})
     ON CONFLICT (address) DO UPDATE
     SET email = ${email.toLowerCase()}, supabase_user_id = COALESCE(${supabaseUserId ?? null}, merchant_accounts.supabase_user_id)
     RETURNING *

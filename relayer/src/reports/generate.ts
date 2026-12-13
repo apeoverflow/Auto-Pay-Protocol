@@ -1,5 +1,6 @@
 import { getDb } from '../db/index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('reports:generate')
 
@@ -48,7 +49,7 @@ export async function generateMonthlyReport(
   period: string
 ): Promise<MonthlyReport> {
   const db = getDb(databaseUrl)
-  const addr = merchantAddress.toLowerCase()
+  const addr = normalizeAddress(merchantAddress)
 
   // Parse period boundaries
   const [year, month] = period.split('-').map(Number)

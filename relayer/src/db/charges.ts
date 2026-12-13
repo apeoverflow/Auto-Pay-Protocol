@@ -1,6 +1,7 @@
 import type { ChargeRow } from '../types.js'
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:charges')
 
@@ -32,10 +33,11 @@ export async function createChargeRecord(
 export async function markChargeSuccess(
   databaseUrl: string,
   chargeId: number,
-  txHash: string
+  txHash: string,
+  protocolFee?: string
 ): Promise<boolean> {
   const db = getDb(databaseUrl)
-  const normalizedHash = txHash.toLowerCase()
+  const normalizedHash = normalizeAddress(txHash) // 0x hashes lowercased; Solana signatures verbatim
 
   // Check if a charge with this tx_hash already exists (duplicate from concurrent processing)
   if (await chargeExistsForTx(databaseUrl, normalizedHash)) {
@@ -49,6 +51,7 @@ export async function markChargeSuccess(
     SET
       status = 'success',
       tx_hash = ${normalizedHash},
+      protocol_fee = COALESCE(${protocolFee ?? null}, protocol_fee),
       completed_at = NOW()
     WHERE id = ${chargeId}
   `
@@ -99,7 +102,7 @@ export async function chargeExistsForTx(
 
   const rows = await db`
     SELECT 1 FROM charges
-    WHERE LOWER(tx_hash) = ${txHash.toLowerCase()} AND status = 'success'
+    WHERE LOWER(tx_hash) = LOWER(${txHash}) AND status = 'success'
     LIMIT 1
   `
 
@@ -124,7 +127,7 @@ export async function chargeHandledByExecutor(
     WHERE chain_id = ${chainId}
       AND policy_id = ${policyId}
       AND (
-        LOWER(tx_hash) = ${txHash.toLowerCase()}
+        LOWER(tx_hash) = LOWER(${txHash})
         OR (status = 'pending' AND tx_hash IS NULL)
       )
     LIMIT 1
@@ -237,7 +240,7 @@ export async function getChargesByIdsForMerchant(
   chainId: number
 ): Promise<ReceiptUploadChargeRow[]> {
   const db = getDb(databaseUrl)
-  const addr = merchantAddress.toLowerCase()
+  const addr = normalizeAddress(merchantAddress)
 
   const rows = await db<ReceiptUploadChargeRow[]>`
     SELECT c.id, c.policy_id, c.chain_id, c.tx_hash, c.amount, c.protocol_fee,
@@ -278,7 +281,7 @@ export async function getChargesByIdsForPayer(
   chainId: number
 ): Promise<ReceiptUploadChargeRow[]> {
   const db = getDb(databaseUrl)
-  const addr = payerAddress.toLowerCase()
+  const addr = normalizeAddress(payerAddress)
 
   const rows = await db<ReceiptUploadChargeRow[]>`
     SELECT c.id, c.policy_id, c.chain_id, c.tx_hash, c.amount, c.protocol_fee,
@@ -305,7 +308,7 @@ export async function getChargesByMerchant(
   limit = 50
 ): Promise<{ charges: MerchantChargeRow[]; total: number }> {
   const db = getDb(databaseUrl)
-  const addr = merchantAddress.toLowerCase()
+  const addr = normalizeAddress(merchantAddress)
   const offset = (page - 1) * limit
   const chainFilter = chainId != null ? db`AND c.chain_id = ${chainId}` : db``
 

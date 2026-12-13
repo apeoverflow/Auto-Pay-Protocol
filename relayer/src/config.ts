@@ -1,6 +1,9 @@
 import 'dotenv/config'
 import type { RelayerConfig, ChainConfig, RetryConfig, RetryPreset } from './types.js'
 import { CHAIN_CONFIGS, getEnabledChainConfigs, getChainConfigById } from './contracts.js'
+import { normalizeAddress, isEvmAddress, isSolanaAddress } from './utils/address.js'
+import { SOLANA_CHAIN_CONFIGS, getSolanaChainById, isSolanaChain } from './solana/config.js'
+import { hasSolanaKey } from './solana/keys.js'
 
 export type { RelayerConfig, ChainConfig, RetryConfig, RetryPreset }
 
@@ -55,15 +58,16 @@ function parseMerchantAddresses(): Set<string> | null {
   const raw = process.env.MERCHANT_ADDRESSES?.trim()
   if (!raw) return null
 
+  // EVM addresses are lowercased; Solana (base58) addresses are case-sensitive.
   const addresses = raw
     .split(',')
-    .map((addr) => addr.trim().toLowerCase())
+    .map((addr) => normalizeAddress(addr.trim()))
     .filter((addr) => addr.length > 0)
 
   if (addresses.length === 0) return null
 
   for (const addr of addresses) {
-    if (!/^0x[0-9a-f]{40}$/.test(addr)) {
+    if (!isEvmAddress(addr) && !isSolanaAddress(addr)) {
       throw new Error(`Invalid merchant address in MERCHANT_ADDRESSES: ${addr}`)
     }
   }
@@ -86,14 +90,25 @@ function getOptionalEnv(key: string, defaultValue: string): string {
 export function loadConfig(): RelayerConfig {
   // Validate required env vars
   const databaseUrl = getRequiredEnv('DATABASE_URL')
-  const privateKey = getRequiredEnv('RELAYER_PRIVATE_KEY') as `0x${string}`
 
-  if (!privateKey.startsWith('0x')) {
+  const enabled = enabledChainList()
+  const needsEvm = enabled.some((c) => !isSolanaChain(c))
+  const needsSolana = enabled.some((c) => isSolanaChain(c))
+
+  // The EVM key is only required when an EVM chain is enabled.
+  const privateKey = (process.env.RELAYER_PRIVATE_KEY || '') as `0x${string}`
+  if (needsEvm && !privateKey) {
+    throw new Error('Missing required environment variable: RELAYER_PRIVATE_KEY')
+  }
+  if (privateKey && !privateKey.startsWith('0x')) {
     throw new Error('RELAYER_PRIVATE_KEY must start with 0x')
+  }
+  if (needsSolana && !hasSolanaKey()) {
+    throw new Error('A Solana chain is enabled but RELAYER_SOLANA_SECRET_KEY is not set')
   }
 
   return {
-    chains: CHAIN_CONFIGS,
+    chains: { ...CHAIN_CONFIGS, ...SOLANA_CHAIN_CONFIGS },
     privateKey,
     databaseUrl,
     indexer: {
@@ -102,7 +117,7 @@ export function loadConfig(): RelayerConfig {
       confirmations: 2,
     },
     executor: {
-      runIntervalMs: 60000, // 1 minute
+      runIntervalMs: parseInt(getOptionalEnv('EXECUTOR_RUN_INTERVAL_MS', '60000'), 10), // 1 minute
       batchSize: 10,
     },
     retry: parseRetryConfig(),
@@ -176,18 +191,33 @@ function parseApprovalMonitorConfig(): RelayerConfig['approvalMonitor'] {
   return { enabled, runIntervalMs, batchSize, thresholdBps, backoffDays }
 }
 
+/**
+ * EVM chains follow the existing rules (ENABLED_CHAINS override, else the
+ * `enabled` flag). Solana chains are opt-in only: list `solana` and/or
+ * `solanaDevnet` in ENABLED_CHAINS, e.g. ENABLED_CHAINS=base,flowEvm,solana.
+ */
+function enabledChainList(): ChainConfig[] {
+  const override = process.env.ENABLED_CHAINS?.split(',').map((s) => s.trim()).filter(Boolean) ?? []
+  const solana = Object.entries(SOLANA_CHAIN_CONFIGS)
+    .filter(([key]) => override.includes(key))
+    .map(([, c]) => ({ ...c, enabled: true }))
+  // With ENABLED_CHAINS=solana alone, the relayer runs Solana only.
+  const evm = getEnabledChainConfigs()
+  return [...evm, ...solana]
+}
+
 export function getEnabledChains(_config: RelayerConfig): ChainConfig[] {
-  return getEnabledChainConfigs()
+  return enabledChainList()
 }
 
 export function getChainConfig(
   _config: RelayerConfig,
   chainId: number
 ): ChainConfig | undefined {
-  return getChainConfigById(chainId)
+  return getChainConfigById(chainId) ?? getSolanaChainById(chainId)
 }
 
 export function isMerchantAllowed(merchant: string, config: RelayerConfig): boolean {
   if (!config.merchantAddresses) return true
-  return config.merchantAddresses.has(merchant.toLowerCase())
+  return config.merchantAddresses.has(normalizeAddress(merchant))
 }

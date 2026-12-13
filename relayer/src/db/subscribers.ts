@@ -1,5 +1,6 @@
 import { getDb } from './index.js'
 import { createLogger } from '../utils/logger.js'
+import { normalizeAddress } from '../utils/address.js'
 
 const logger = createLogger('db:subscribers')
 
@@ -60,7 +61,7 @@ export async function insertSubscriberData(
 
   await db`
     INSERT INTO subscriber_data (policy_id, chain_id, payer, merchant, plan_id, plan_merchant, form_data)
-    VALUES (${policyId}, ${chainId}, ${payer.toLowerCase()}, ${merchant.toLowerCase()}, ${planId}, ${planMerchant?.toLowerCase() ?? null}, ${db.json(formData)})
+    VALUES (${policyId}, ${chainId}, ${normalizeAddress(payer)}, ${normalizeAddress(merchant)}, ${planId}, ${(planMerchant ? normalizeAddress(planMerchant) : planMerchant) ?? null}, ${db.json(formData)})
     ON CONFLICT (policy_id, chain_id) DO UPDATE SET
       form_data = CASE
         WHEN ${db.json(formData)}::jsonb <> '{}'::jsonb THEN ${db.json(formData)}::jsonb
@@ -86,7 +87,7 @@ export async function getSubscribersByMerchant(
   } = {}
 ): Promise<{ subscribers: SubscriberWithPolicy[]; total: number }> {
   const db = getDb(databaseUrl)
-  const addr = merchant.toLowerCase()
+  const addr = normalizeAddress(merchant)
   const page = opts.page ?? 1
   const limit = opts.limit ?? 50
   const offset = (page - 1) * limit
