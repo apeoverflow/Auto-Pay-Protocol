@@ -11,9 +11,13 @@ interface SuccessStepProps {
   amount: string
   interval: number
   successUrl: string
+  /** Full explorer link (overrides the EVM chain explorer, e.g. for Solana). */
+  explorerUrl?: string
+  /** Extra query params appended to the success redirect. */
+  extraParams?: Record<string, string>
 }
 
-export function SuccessStep({ metadata, policyId, txHash, amount, interval, successUrl }: SuccessStepProps) {
+export function SuccessStep({ metadata, policyId, txHash, amount, interval, successUrl, explorerUrl, extraParams }: SuccessStepProps) {
   const { chainConfig } = useChain()
   const [countdown, setCountdown] = React.useState(5)
 
@@ -22,8 +26,9 @@ export function SuccessStep({ metadata, policyId, txHash, amount, interval, succ
     const url = new URL(successUrl)
     url.searchParams.set('policy_id', policyId)
     if (txHash) url.searchParams.set('tx_hash', txHash)
+    for (const [k, v] of Object.entries(extraParams ?? {})) url.searchParams.set(k, v)
     return url.toString()
-  }, [successUrl, policyId, txHash])
+  }, [successUrl, policyId, txHash, extraParams])
 
   // Auto-redirect countdown
   React.useEffect(() => {
@@ -68,7 +73,7 @@ export function SuccessStep({ metadata, policyId, txHash, amount, interval, succ
 
       {txHash && (
         <a
-          href={`${chainConfig.explorer}/tx/${txHash}`}
+          href={explorerUrl ?? `${chainConfig.explorer}/tx/${txHash}`}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline mb-4"
