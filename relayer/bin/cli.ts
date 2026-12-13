@@ -195,7 +195,7 @@ program
       console.log(`\n✅ Metadata saved!`)
       console.log(`   ID: ${options.id}`)
       console.log(`   Merchant: ${options.merchant}`)
-      console.log(`   URL: /metadata/${options.merchant.toLowerCase()}/${options.id}`)
+      console.log(`   URL: /metadata/${options.merchant.startsWith("0x") ? options.merchant.toLowerCase() : options.merchant}/${options.id}`)
       console.log()
     } catch (err) {
       logger.error({ error: err }, 'Failed to add metadata')

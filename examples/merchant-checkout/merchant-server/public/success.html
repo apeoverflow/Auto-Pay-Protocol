@@ -138,6 +138,7 @@
     const card = document.getElementById('card')
 
     let blockExplorer = ''
+    let explorerSuffix = ''
 
     async function verify() {
       // Fetch chain config (block explorer URL etc.)
@@ -145,6 +146,7 @@
         const cfgRes = await fetch('/api/config')
         const cfg = await cfgRes.json()
         blockExplorer = cfg.blockExplorer || ''
+        explorerSuffix = cfg.explorerSuffix || ''
       } catch {}
 
       // If no params at all, show generic unverified
@@ -209,7 +211,7 @@
             <div class="detail-row">
               <span class="label">Transaction</span>
               <span class="value">
-                <a href="${blockExplorer}/tx/${txHash}" target="_blank" rel="noopener" style="color: #6366f1; text-decoration: none;">${txHash.slice(0, 10)}...${txHash.slice(-6)}</a>
+                <a href="${blockExplorer}/tx/${txHash}${explorerSuffix}" target="_blank" rel="noopener" style="color: #6366f1; text-decoration: none;">${txHash.slice(0, 10)}...${txHash.slice(-6)}</a>
               </span>
             </div>
             <div class="detail-row">

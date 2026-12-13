@@ -276,6 +276,7 @@
               <p class="hint">
                 Register plan metadata with the relayer using:<br>
                 <code>npm run cli -- metadata:add --id pro-plan --merchant ${config.merchantAddress} --file plan.json</code>
+                ${config.solana ? `<br><br>Solana: then publish the on-chain plan with<br><code>npx tsx scripts/solana-create-plan.ts --keypair merchant.json --amount 9.99 --period-hours 720 --metadata-uri ${config.relayerUrl}/metadata/${config.merchantAddress}/pro-plan</code>` : ''}
               </p>
             </div>
           `
@@ -322,7 +323,17 @@
           if (ipfsMetadataUrl) {
             checkoutParams.set('ipfs_metadata_url', ipfsMetadataUrl)
           }
-          const checkoutLink = `${config.checkoutUrl}?${checkoutParams.toString()}`
+          let checkoutLink = `${config.checkoutUrl}?${checkoutParams.toString()}`
+          // Solana: the checkout reads price/period from the on-chain plan
+          if (entry.planPda && config.solana) {
+            const solParams = new URLSearchParams({
+              chain: config.solana.checkoutChain,
+              plan: entry.planPda,
+              success_url: `${serverUrl}/success`,
+              cancel_url: `${serverUrl}/cancel`,
+            })
+            checkoutLink = `${config.checkoutUrl}?${solParams.toString()}`
+          }
 
           const card = document.createElement('div')
           card.className = `plan${hasBadge ? ' featured' : ''}`
